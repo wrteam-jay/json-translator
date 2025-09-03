@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JSON Translator</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>JSON Translator</h1>
+            <p>Upload JSON files or paste content to translate into multiple languages using Google Translate</p>
+        </header>
+
+        <main>
+            <section class="input-section">
+                <div class="json-input">
+                    <h2>JSON Input</h2>
+                    <div class="input-tabs">
+                        <button class="tab-btn active" data-tab="upload">Upload File</button>
+                        <button class="tab-btn" data-tab="paste">Paste JSON</button>
+                    </div>
+                    
+                    <div class="tab-content active" id="upload-tab">
+                        <input type="file" id="json-file" accept=".json" />
+                        <div class="file-info" id="file-info"></div>
+                    </div>
+                    
+                    <div class="tab-content" id="paste-tab">
+                        <textarea id="json-text" placeholder="Paste your JSON content here..."></textarea>
+                    </div>
+                </div>
+
+                <div class="language-input">
+                    <h2>Target Languages</h2>
+                    <input type="text" id="languages" placeholder="Enter language codes (e.g., es, fr, de, pap)" />
+                    <small>Supports 2 and 3 letter language codes. Separate multiple languages with commas.</small>
+                </div>
+
+                <button id="translate-btn" class="translate-btn" disabled>Translate JSON</button>
+            </section>
+
+            <section class="output-section" id="output-section" style="display: none;">
+                <h2>Translation Results</h2>
+                <div id="results-container"></div>
+            </section>
+        </main>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>
