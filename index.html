@@ -4,13 +4,21 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>JSON Translator</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
     <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="dark-theme">
     <div class="container">
         <header>
-            <h1>JSON Translator</h1>
-            <p>Upload JSON files or paste content to translate into multiple languages using Google Translate</p>
+            <div class="header-content">
+                <div class="header-text">
+                    <h1>JSON Translator</h1>
+                    <p>Upload JSON files or paste content to translate into multiple languages using Google Translate</p>
+                </div>
+                <button id="theme-toggle" class="theme-toggle" title="Toggle theme">
+                    <span class="theme-icon">🌙</span>
+                </button>
+            </div>
         </header>
 
         <main>
@@ -23,8 +31,15 @@
                     </div>
                     
                     <div class="tab-content active" id="upload-tab">
-                        <input type="file" id="json-file" accept=".json" />
-                        <div class="file-info" id="file-info"></div>
+                        <div class="file-drop-zone" id="file-drop-zone">
+                            <input type="file" id="json-file" accept=".json" multiple />
+                            <div class="drop-zone-content">
+                                <div class="drop-icon">📁</div>
+                                <p id="drop-zone-text">Drop JSON files here or click to select</p>
+                                <small id="drop-zone-help">Supports multiple files • .json format only</small>
+                            </div>
+                        </div>
+                        <div class="files-info" id="files-info"></div>
                     </div>
                     
                     <div class="tab-content" id="paste-tab">
@@ -36,6 +51,15 @@
                     <h2>Target Languages</h2>
                     <input type="text" id="languages" placeholder="Enter language codes (e.g., es, fr, de, pap)" />
                     <small>Supports 2 and 3 letter language codes. Separate multiple languages with commas.</small>
+                </div>
+
+                <div class="translation-options">
+                    <div class="options-group">
+                        <label>
+                            <input type="checkbox" id="preserve-variables" />
+                            Preserve variables ({{var}}, {var}, %var%)
+                        </label>
+                    </div>
                 </div>
 
                 <button id="translate-btn" class="translate-btn" disabled>Translate JSON</button>
