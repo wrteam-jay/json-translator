@@ -3,7 +3,6 @@ class JSONTranslator {
         this.jsonData = null;
         this.targetLanguages = [];
         this.translationResults = {};
-        this.currentTranslations = new Map();
         this.loadedFiles = [];
         this.variablePlaceholders = [
             /\{\{[^}]+\}\}/g,  // {{variable}}
@@ -17,7 +16,6 @@ class JSONTranslator {
     init() {
         this.setupEventListeners();
         this.setupTabs();
-        this.setupThemeToggle();
         this.setupDragAndDrop();
     }
 
@@ -31,35 +29,6 @@ class JSONTranslator {
         jsonText.addEventListener('input', (e) => this.handleTextInput(e));
         languagesInput.addEventListener('input', (e) => this.handleLanguagesInput(e));
         translateBtn.addEventListener('click', () => this.startTranslation());
-    }
-
-    setupThemeToggle() {
-        const themeToggle = document.getElementById('theme-toggle');
-        const themeIcon = themeToggle.querySelector('.theme-icon');
-        
-        themeToggle.addEventListener('click', () => {
-            const body = document.body;
-            const isDark = body.classList.contains('dark-theme');
-            
-            if (isDark) {
-                body.classList.remove('dark-theme');
-                themeIcon.textContent = '🌙';
-                localStorage.setItem('theme', 'light');
-            } else {
-                body.classList.add('dark-theme');
-                themeIcon.textContent = '☀️';
-                localStorage.setItem('theme', 'dark');
-            }
-        });
-        
-        // Load saved theme or default to dark
-        const savedTheme = localStorage.getItem('theme') || 'dark';
-        if (savedTheme === 'light') {
-            document.body.classList.remove('dark-theme');
-            themeIcon.textContent = '🌙';
-        } else {
-            themeIcon.textContent = '☀️';
-        }
     }
 
     setupDragAndDrop() {
@@ -196,13 +165,24 @@ class JSONTranslator {
     createFileItem(fileData, index) {
         const item = document.createElement('div');
         item.className = 'file-item';
-        item.innerHTML = `
-            <div class="file-details">
-                <strong>${fileData.name}</strong><br>
-                <small>${(fileData.size / 1024).toFixed(2)} KB • ${fileData.stringCount} translatable strings</small>
-            </div>
-            <button class="file-remove" onclick="translator.removeFile(${index})">×</button>
-        `;
+
+        const details = document.createElement('div');
+        details.className = 'file-details';
+        const strong = document.createElement('strong');
+        strong.textContent = fileData.name;
+        const small = document.createElement('small');
+        small.textContent = `${(fileData.size / 1024).toFixed(2)} KB • ${fileData.stringCount} translatable strings`;
+        details.appendChild(strong);
+        details.appendChild(document.createElement('br'));
+        details.appendChild(small);
+
+        const removeBtn = document.createElement('button');
+        removeBtn.className = 'file-remove';
+        removeBtn.textContent = '\u00d7';
+        removeBtn.addEventListener('click', () => this.removeFile(index));
+
+        item.appendChild(details);
+        item.appendChild(removeBtn);
         return item;
     }
 
@@ -349,8 +329,9 @@ class JSONTranslator {
         const variables = [];
         let processedText = text;
         
-        this.variablePlaceholders.forEach((regex, index) => {
-            processedText = processedText.replace(regex, (match) => {
+        this.variablePlaceholders.forEach((regex) => {
+            const freshRegex = new RegExp(regex.source, regex.flags);
+            processedText = processedText.replace(freshRegex, (match) => {
                 const placeholder = `__VAR_${variables.length}__`;
                 variables.push({ placeholder, original: match });
                 return placeholder;
@@ -407,12 +388,10 @@ class JSONTranslator {
         const uniqueStrings = [...new Set(strings)];
         
         this.showSuccess(`Found ${uniqueStrings.length} unique strings to translate in ${fileName}`);
-        
-        const batchSize = 50;
-        
+
         // Process all languages in parallel
-        const translationPromises = this.targetLanguages.map(language => 
-            this.translateToLanguage(language, uniqueStrings, batchSize, jsonData, fileName)
+        const translationPromises = this.targetLanguages.map(language =>
+            this.translateToLanguage(language, uniqueStrings, jsonData, fileName)
         );
         
         await Promise.all(translationPromises);
@@ -425,93 +404,169 @@ class JSONTranslator {
             sum + this.countTranslatableValues(file.data), 0
         );
         
-        this.showSuccess(`Processing ${this.loadedFiles.length} files with ${totalStrings} total translatable strings`);
-        
-        const batchSize = 50;
-        
-        // Process each file for each language
+        // Collect all unique strings across all files to translate once per language
+        const globalStrings = new Set();
         for (const fileData of this.loadedFiles) {
-            const strings = this.extractTranslatableStrings(fileData.data);
-            const uniqueStrings = [...new Set(strings)];
-            
-            const promises = this.targetLanguages.map(language => 
-                this.translateToLanguage(language, uniqueStrings, batchSize, fileData.data, fileData.name)
-            );
-            
-            await Promise.all(promises);
-        }
-    }
-
-    async translateToLanguage(targetLang, strings, batchSize, jsonData, fileName = '') {
-        const languageItem = this.getLanguageItem(targetLang, fileName);
-        let translatedCount = 0;
-        const translationMap = new Map();
-        
-        // Update status to show translation started
-        this.updateLanguageProgress(languageItem, 0, strings.length, 'started');
-        
-        for (let i = 0; i < strings.length; i += batchSize) {
-            const batch = strings.slice(i, i + batchSize);
-            
-            try {
-                const translations = await this.translateBatch(batch, targetLang);
-                
-                for (let j = 0; j < batch.length; j++) {
-                    translationMap.set(batch[j], translations[j] || batch[j]);
-                }
-                
-                translatedCount += batch.length;
-                this.updateLanguageProgress(languageItem, translatedCount, strings.length, 'translating');
-                
-                await this.delay(100);
-                
-            } catch (error) {
-                console.error(`Error translating batch for ${targetLang}:`, error);
-                
-                for (const str of batch) {
-                    translationMap.set(str, str);
-                }
-                translatedCount += batch.length;
-                this.updateLanguageProgress(languageItem, translatedCount, strings.length, 'translating');
+            for (const str of this.extractTranslatableStrings(fileData.data)) {
+                globalStrings.add(str);
             }
         }
-        
+        const uniqueGlobalStrings = [...globalStrings];
+
+        this.showSuccess(`Processing ${this.loadedFiles.length} files — ${uniqueGlobalStrings.length} unique strings across ${totalStrings} total`);
+
+        // Translate all unique strings once per language, then apply to each file
+        const translationPromises = this.targetLanguages.map(async (language) => {
+            // Mark all file items for this language as started
+            for (const fileData of this.loadedFiles) {
+                const item = this.getLanguageItem(language, fileData.name);
+                this.updateLanguageProgress(item, 0, uniqueGlobalStrings.length, 'started');
+            }
+
+            const translationMap = await this.translateStrings(language, uniqueGlobalStrings, uniqueGlobalStrings.length, (count) => {
+                // Update progress on all file items for this language
+                for (const fileData of this.loadedFiles) {
+                    const item = this.getLanguageItem(language, fileData.name);
+                    this.updateLanguageProgress(item, count, uniqueGlobalStrings.length, 'translating');
+                }
+            });
+
+            for (const fileData of this.loadedFiles) {
+                const translatedJSON = this.replaceStringsInObject(fileData.data, translationMap);
+                const resultKey = `${language}_${fileData.name}`;
+                this.translationResults[resultKey] = translatedJSON;
+
+                const languageItem = this.getLanguageItem(language, fileData.name);
+                this.completeLanguageTranslation(languageItem, language, translatedJSON, fileData.name);
+            }
+        });
+
+        await Promise.all(translationPromises);
+    }
+
+    async translateToLanguage(targetLang, strings, jsonData, fileName = '') {
+        const languageItem = this.getLanguageItem(targetLang, fileName);
+        this.updateLanguageProgress(languageItem, 0, strings.length, 'started');
+
+        const translationMap = await this.translateStrings(targetLang, strings, strings.length, (count) => {
+            this.updateLanguageProgress(languageItem, count, strings.length, 'translating');
+        });
+
         const translatedJSON = this.replaceStringsInObject(jsonData, translationMap);
         const resultKey = fileName ? `${targetLang}_${fileName}` : targetLang;
         this.translationResults[resultKey] = translatedJSON;
-        
+
         this.completeLanguageTranslation(languageItem, targetLang, translatedJSON, fileName);
     }
 
-    async translateBatch(texts, targetLang) {
+    async translateStrings(targetLang, strings, totalForProgress, onProgress) {
+        const translationMap = new Map();
+
+        const processed = strings.map(original => {
+            const { text, variables } = this.preserveVariables(original);
+            return { original, text, variables };
+        });
+
+        const CHAR_LIMIT = 4500;
+        const SEPARATOR = '\n\n__SEP__\n\n';
+        const chunks = this.packChunks(processed, SEPARATOR, CHAR_LIMIT);
+        let translatedCount = 0;
+
+        for (const chunk of chunks) {
+            try {
+                const combined = chunk.map(p => p.text).join(SEPARATOR);
+                const translatedCombined = await this.translateWithRetry(combined, targetLang);
+                const parts = translatedCombined.split(/\s*__SEP__\s*/);
+
+                for (let j = 0; j < chunk.length; j++) {
+                    const translated = (parts[j] || '').trim();
+                    const restored = this.restoreVariables(
+                        translated || chunk[j].original,
+                        chunk[j].variables
+                    );
+                    translationMap.set(chunk[j].original, restored);
+                }
+            } catch (error) {
+                console.error(`Error translating chunk for ${targetLang}:`, error);
+                for (const p of chunk) {
+                    translationMap.set(p.original, p.original);
+                }
+            }
+
+            translatedCount += chunk.length;
+            if (onProgress) onProgress(translatedCount);
+            await this.delay(200);
+        }
+
+        return translationMap;
+    }
+
+    packChunks(processed, separator, charLimit) {
+        const chunks = [];
+        let current = [];
+        let currentLen = 0;
+
+        for (const item of processed) {
+            const addition = currentLen === 0
+                ? item.text.length
+                : separator.length + item.text.length;
+
+            if (currentLen + addition > charLimit && current.length > 0) {
+                chunks.push(current);
+                current = [item];
+                currentLen = item.text.length;
+            } else {
+                current.push(item);
+                currentLen += addition;
+            }
+        }
+        if (current.length > 0) chunks.push(current);
+        return chunks;
+    }
+
+    async translateWithRetry(text, targetLang, maxRetries = 3) {
         const API_URL = 'https://translate.googleapis.com/translate_a/single';
-        
-        const promises = texts.map(async (originalText) => {
-            const { text, variables } = this.preserveVariables(originalText);
-            const url = `${API_URL}?client=gtx&sl=auto&tl=${targetLang}&dt=t&q=${encodeURIComponent(text)}`;
-            
+        const url = `${API_URL}?client=gtx&sl=auto&tl=${targetLang}&dt=t&q=${encodeURIComponent(text)}`;
+
+        for (let attempt = 0; attempt <= maxRetries; attempt++) {
             try {
                 const response = await fetch(url);
+
+                if (response.status === 429 || response.status === 503) {
+                    if (attempt < maxRetries) {
+                        const backoff = Math.pow(2, attempt) * 1000;
+                        console.warn(`Rate limited (${response.status}), retrying in ${backoff}ms...`);
+                        await this.delay(backoff);
+                        continue;
+                    }
+                    throw new Error(`Rate limited after ${maxRetries} retries`);
+                }
+
                 if (!response.ok) {
                     throw new Error(`HTTP error! status: ${response.status}`);
                 }
-                
+
                 const data = await response.json();
-                
-                if (data && data[0] && data[0][0] && data[0][0][0]) {
-                    const translatedText = data[0][0][0];
-                    return this.restoreVariables(translatedText, variables);
+
+                // The API returns translation in segments — join them all
+                if (data?.[0]) {
+                    return data[0]
+                        .filter(segment => segment?.[0])
+                        .map(segment => segment[0])
+                        .join('');
                 }
-                
-                return originalText;
-                
+
+                return text;
             } catch (error) {
-                console.error(`Translation error for "${originalText}":`, error);
-                return originalText;
+                if (attempt < maxRetries && error.name !== 'AbortError') {
+                    const backoff = Math.pow(2, attempt) * 1000;
+                    await this.delay(backoff);
+                    continue;
+                }
+                throw error;
             }
-        });
-        
-        return Promise.all(promises);
+        }
+        return text;
     }
 
     setupLanguageItems(fileName = '') {
@@ -539,7 +594,10 @@ class JSONTranslator {
         this.loadedFiles.forEach(fileData => {
             const fileSection = document.createElement('div');
             fileSection.className = 'file-section';
-            fileSection.innerHTML = `<h3 class="file-section-title">${fileData.name}</h3>`;
+            const title = document.createElement('h3');
+            title.className = 'file-section-title';
+            title.textContent = fileData.name;
+            fileSection.appendChild(title);
             
             this.targetLanguages.forEach(language => {
                 const item = this.createLanguageItem(language, fileData.name);
@@ -673,7 +731,7 @@ class JSONTranslator {
         a.href = url;
         
         if (fileName) {
-            const baseName = fileName.replace('.json', '');
+            const baseName = fileName.replace(/\.json$/i, '');
             a.download = `${baseName}_${language}.json`;
         } else {
             a.download = `translated_${language}.json`;
