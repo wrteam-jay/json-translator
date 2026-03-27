@@ -467,24 +467,49 @@ class JSONTranslator {
             return { original, text, variables };
         });
 
+        // Use a numeric separator that Google Translate won't translate
         const CHAR_LIMIT = 4500;
-        const SEPARATOR = '\n\n__SEP__\n\n';
+        const SEPARATOR = '\n\n78932614\n\n';
+        const SEPARATOR_REGEX = /\s*78932614\s*/;
         const chunks = this.packChunks(processed, SEPARATOR, CHAR_LIMIT);
         let translatedCount = 0;
 
         for (const chunk of chunks) {
             try {
-                const combined = chunk.map(p => p.text).join(SEPARATOR);
-                const translatedCombined = await this.translateWithRetry(combined, targetLang);
-                const parts = translatedCombined.split(/\s*__SEP__\s*/);
+                if (chunk.length === 1) {
+                    // Single string, no concatenation needed
+                    const translated = await this.translateWithRetry(chunk[0].text, targetLang);
+                    const restored = this.restoreVariables(translated.trim(), chunk[0].variables);
+                    translationMap.set(chunk[0].original, restored);
+                } else {
+                    const combined = chunk.map(p => p.text).join(SEPARATOR);
+                    const translatedCombined = await this.translateWithRetry(combined, targetLang);
+                    const parts = translatedCombined.split(SEPARATOR_REGEX);
 
-                for (let j = 0; j < chunk.length; j++) {
-                    const translated = (parts[j] || '').trim();
-                    const restored = this.restoreVariables(
-                        translated || chunk[j].original,
-                        chunk[j].variables
-                    );
-                    translationMap.set(chunk[j].original, restored);
+                    if (parts.length === chunk.length) {
+                        // Split matched — use concatenated results
+                        for (let j = 0; j < chunk.length; j++) {
+                            const translated = (parts[j] || '').trim();
+                            const restored = this.restoreVariables(
+                                translated || chunk[j].original,
+                                chunk[j].variables
+                            );
+                            translationMap.set(chunk[j].original, restored);
+                        }
+                    } else {
+                        // Split mismatch — fallback to individual translation
+                        console.warn(`Chunk split mismatch (expected ${chunk.length}, got ${parts.length}), falling back to individual requests`);
+                        for (const p of chunk) {
+                            try {
+                                const translated = await this.translateWithRetry(p.text, targetLang);
+                                const restored = this.restoreVariables(translated.trim(), p.variables);
+                                translationMap.set(p.original, restored);
+                            } catch (err) {
+                                translationMap.set(p.original, p.original);
+                            }
+                            await this.delay(100);
+                        }
+                    }
                 }
             } catch (error) {
                 console.error(`Error translating chunk for ${targetLang}:`, error);
