@@ -402,6 +402,10 @@ main {
     margin-bottom: 12px;
 }
 
+.languages-input-wrap {
+    position: relative;
+}
+
 #languages {
     width: 100%;
     padding: 12px 16px;
@@ -412,6 +416,58 @@ main {
     font-size: 0.875rem;
     color: var(--text-primary);
     transition: border-color var(--transition-fast);
+}
+
+.languages-suggestions {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    z-index: 20;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-hover);
+    border-radius: var(--radius-sm);
+    max-height: 240px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    backdrop-filter: blur(12px);
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-hover) transparent;
+}
+
+.languages-suggestions::-webkit-scrollbar {
+    width: 6px;
+}
+
+.languages-suggestions::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.languages-suggestions::-webkit-scrollbar-thumb {
+    background: var(--border-hover);
+    border-radius: 4px;
+}
+
+.languages-suggestions::-webkit-scrollbar-thumb:hover {
+    background: var(--text-tertiary);
+}
+
+.lang-suggestion {
+    padding: 8px 14px;
+    font-size: 0.8125rem;
+    color: var(--text-primary);
+    cursor: pointer;
+    transition: background var(--transition-fast);
+}
+
+.lang-suggestion code {
+    font-family: var(--font-mono);
+    color: var(--text-tertiary);
+    margin-left: 4px;
+}
+
+.lang-suggestion:hover {
+    background: var(--accent-subtle);
 }
 
 #languages::placeholder {
@@ -429,6 +485,42 @@ main {
     margin-top: 8px;
     font-size: 0.75rem;
     color: var(--text-tertiary);
+}
+
+.languages-preview {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 10px;
+}
+
+.lang-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 10px;
+    background: var(--accent-subtle);
+    border: 1px solid var(--accent-muted);
+    border-radius: var(--radius-sm);
+    font-size: 0.75rem;
+    color: var(--text-primary);
+}
+
+.lang-chip code {
+    font-family: var(--font-mono);
+    color: var(--accent-hover);
+}
+
+.lang-chip-via {
+    color: var(--text-tertiary);
+    font-size: 0.7rem;
+}
+
+.lang-chip-unknown {
+    background: var(--error-subtle);
+    border-color: var(--error-border);
+    color: var(--error);
+    font-family: var(--font-mono);
 }
 
 /* --- Translation Options --- */

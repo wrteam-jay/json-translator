@@ -28,6 +28,11 @@ class JSONTranslator {
         fileInput.addEventListener('change', (e) => this.handleMultipleFileUpload(e));
         jsonText.addEventListener('input', (e) => this.handleTextInput(e));
         languagesInput.addEventListener('input', (e) => this.handleLanguagesInput(e));
+        languagesInput.addEventListener('keydown', (e) => this.handleLanguagesKeydown(e));
+        languagesInput.addEventListener('blur', () => {
+            // Let a click on a suggestion register before the dropdown disappears
+            setTimeout(() => this.hideSuggestions(), 150);
+        });
         translateBtn.addEventListener('click', () => this.startTranslation());
     }
 
@@ -264,18 +269,114 @@ class JSONTranslator {
     }
 
     handleLanguagesInput(e) {
-        const languages = e.target.value.trim();
-        
-        if (!languages) {
-            this.targetLanguages = [];
-        } else {
-            this.targetLanguages = languages
-                .split(',')
-                .map(lang => lang.trim().toLowerCase())
-                .filter(lang => lang.length >= 2 && lang.length <= 3);
-        }
-        
+        const value = e.target.value;
+        const segments = value.split(',').map(s => s.trim()).filter(Boolean);
+        const stillTyping = segments.length > 0 && !/,\s*$/.test(value);
+
+        const resolved = segments.map(token => resolveLanguageCode(token));
+
+        // Dedupe by resolved Google code (e.g. "ka" and "kat" both -> ka)
+        const seen = new Set();
+        this.targetLanguages = resolved
+            .filter(r => r.resolved)
+            .filter(r => {
+                if (seen.has(r.code)) return false;
+                seen.add(r.code);
+                return true;
+            })
+            .map(r => r.code);
+
+        this.renderLanguagesPreview(resolved);
         this.validateInput();
+
+        // Show name/code suggestions for whatever the user is still typing
+        if (stillTyping) {
+            this.updateSuggestions(segments[segments.length - 1]);
+        } else {
+            this.hideSuggestions();
+        }
+    }
+
+    updateSuggestions(query) {
+        const dropdown = document.getElementById('languages-suggestions');
+        if (!dropdown) return;
+
+        const matches = searchLanguages(query);
+        if (matches.length === 0) {
+            this.hideSuggestions();
+            return;
+        }
+
+        dropdown.innerHTML = matches.map(m =>
+            `<div class="lang-suggestion" data-code="${m.code}">${m.name} <code>${m.code}</code></div>`
+        ).join('');
+        dropdown.hidden = false;
+
+        dropdown.querySelectorAll('.lang-suggestion').forEach(el => {
+            el.addEventListener('mousedown', (evt) => {
+                evt.preventDefault(); // keep input focus, fire before blur
+                this.selectSuggestion(el.dataset.code);
+            });
+        });
+    }
+
+    hideSuggestions() {
+        const dropdown = document.getElementById('languages-suggestions');
+        if (dropdown) {
+            dropdown.hidden = true;
+            dropdown.innerHTML = '';
+        }
+    }
+
+    selectSuggestion(code) {
+        const input = document.getElementById('languages');
+        const segments = input.value.split(',').map(s => s.trim()).filter(Boolean);
+        segments[segments.length - 1] = code; // replace the in-progress token with its resolved code
+        input.value = segments.join(', ') + ', ';
+
+        this.hideSuggestions();
+        input.focus();
+        this.handleLanguagesInput({ target: input });
+    }
+
+    handleLanguagesKeydown(e) {
+        const dropdown = document.getElementById('languages-suggestions');
+        if (!dropdown || dropdown.hidden) return;
+
+        if (e.key === 'Escape') {
+            this.hideSuggestions();
+            return;
+        }
+
+        if (e.key === 'Enter' || e.key === 'Tab') {
+            const first = dropdown.querySelector('.lang-suggestion');
+            if (first) {
+                e.preventDefault();
+                this.selectSuggestion(first.dataset.code);
+            }
+        }
+    }
+
+    renderLanguagesPreview(resolvedCodes) {
+        const container = document.getElementById('languages-preview');
+        if (!container) return;
+
+        if (resolvedCodes.length === 0) {
+            container.innerHTML = '';
+            return;
+        }
+
+        const esc = (str) => String(str).replace(/[&<>"']/g, ch => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[ch]));
+
+        container.innerHTML = resolvedCodes.map(r => {
+            if (!r.resolved) {
+                return `<span class="lang-chip lang-chip-unknown" title="Unrecognized language code">${esc(r.raw)} &rarr; unknown code</span>`;
+            }
+            const via = r.aliased ? ` <span class="lang-chip-via">(via ${esc(r.raw)})</span>` : '';
+            return `<span class="lang-chip">${esc(r.name)} <code>${esc(r.code)}</code>${via}</span>`;
+        }).join('');
     }
 
     validateInput() {
@@ -642,8 +743,10 @@ class JSONTranslator {
         item.dataset.language = language;
         if (fileName) item.dataset.fileName = fileName;
         
-        const displayName = fileName ? `${language.toUpperCase()} (${fileName})` : language.toUpperCase();
-        
+        const langName = GOOGLE_LANGUAGES[language];
+        const langLabel = langName ? `${langName} (${language})` : language.toUpperCase();
+        const displayName = fileName ? `${langLabel} - ${fileName}` : langLabel;
+
         item.innerHTML = `
             <div class="language-header">
                 <h3>Translating to ${displayName}</h3>
@@ -693,7 +796,9 @@ class JSONTranslator {
         progressFill.classList.add('completed');
         progressText.textContent = 'Translation completed!';
         
-        const displayName = fileName ? `${language.toUpperCase()} (${fileName})` : language.toUpperCase();
+        const langName = GOOGLE_LANGUAGES[language];
+        const langLabel = langName ? `${langName} (${language})` : language.toUpperCase();
+        const displayName = fileName ? `${langLabel} - ${fileName}` : langLabel;
         languageHeader.textContent = `Translated JSON (${displayName})`;
         
         // Show action buttons

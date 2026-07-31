@@ -89,8 +89,12 @@
                                 <span class="label-dot"></span>
                                 <h2>Target Languages</h2>
                             </div>
-                            <input type="text" id="languages" placeholder="es, fr, de, ja, ko..." />
-                            <small>2-3 letter language codes, comma separated</small>
+                            <div class="languages-input-wrap">
+                                <input type="text" id="languages" placeholder="es, fr, de, ja, ko or spanish, french..." autocomplete="off" />
+                                <div class="languages-suggestions" id="languages-suggestions" hidden></div>
+                            </div>
+                            <small>Language codes or names, comma separated</small>
+                            <div class="languages-preview" id="languages-preview"></div>
                         </div>
 
                         <div class="translation-options">
@@ -127,6 +131,7 @@
         </footer>
     </div>
 
+    <script src="languages.js"></script>
     <script src="script.js"></script>
 </body>
 </html>
