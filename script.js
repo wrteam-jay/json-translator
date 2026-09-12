@@ -4,6 +4,8 @@ class JSONTranslator {
         this.targetLanguages = [];
         this.translationResults = {};
         this.loadedFiles = [];
+        this.blockedWarningShown = false;
+        this.lastContext = null;
         this.variablePlaceholders = [
             /\{\{[^}]+\}\}/g,  // {{variable}}
             /\{[^}]+\}/g,     // {variable}
@@ -34,6 +36,8 @@ class JSONTranslator {
             setTimeout(() => this.hideSuggestions(), 150);
         });
         translateBtn.addEventListener('click', () => this.startTranslation());
+
+        document.getElementById('retry-failed-btn').addEventListener('click', () => this.retryAllFailed());
     }
 
     setupDragAndDrop() {
@@ -484,27 +488,29 @@ class JSONTranslator {
 
     async processSingleFile(jsonData, fileName) {
         this.setupLanguageItems(fileName);
-        
+
         const strings = this.extractTranslatableStrings(jsonData);
         const uniqueStrings = [...new Set(strings)];
-        
+
         this.showSuccess(`Found ${uniqueStrings.length} unique strings to translate in ${fileName}`);
+
+        this.lastContext = { type: 'single', jsonData, fileName, strings: uniqueStrings };
 
         // Process all languages in parallel
         const translationPromises = this.targetLanguages.map(language =>
             this.translateToLanguage(language, uniqueStrings, jsonData, fileName)
         );
-        
+
         await Promise.all(translationPromises);
     }
 
     async processBulkFiles() {
         this.setupBulkLanguageItems();
-        
-        const totalStrings = this.loadedFiles.reduce((sum, file) => 
+
+        const totalStrings = this.loadedFiles.reduce((sum, file) =>
             sum + this.countTranslatableValues(file.data), 0
         );
-        
+
         // Collect all unique strings across all files to translate once per language
         const globalStrings = new Set();
         for (const fileData of this.loadedFiles) {
@@ -516,40 +522,46 @@ class JSONTranslator {
 
         this.showSuccess(`Processing ${this.loadedFiles.length} files — ${uniqueGlobalStrings.length} unique strings across ${totalStrings} total`);
 
+        this.lastContext = { type: 'bulk', strings: uniqueGlobalStrings };
+
         // Translate all unique strings once per language, then apply to each file
-        const translationPromises = this.targetLanguages.map(async (language) => {
-            // Mark all file items for this language as started
+        const translationPromises = this.targetLanguages.map(language =>
+            this.runBulkLanguage(language, uniqueGlobalStrings)
+        );
+
+        await Promise.all(translationPromises);
+    }
+
+    // Translates uniqueGlobalStrings once for `language`, then applies the result to every
+    // loaded file's language card. Shared by the initial bulk run and per-language retries.
+    async runBulkLanguage(language, uniqueGlobalStrings) {
+        for (const fileData of this.loadedFiles) {
+            const item = this.getLanguageItem(language, fileData.name);
+            this.updateLanguageProgress(item, 0, uniqueGlobalStrings.length, 'started');
+        }
+
+        const { translationMap, failedCount } = await this.translateStrings(language, uniqueGlobalStrings, uniqueGlobalStrings.length, (count) => {
             for (const fileData of this.loadedFiles) {
                 const item = this.getLanguageItem(language, fileData.name);
-                this.updateLanguageProgress(item, 0, uniqueGlobalStrings.length, 'started');
-            }
-
-            const translationMap = await this.translateStrings(language, uniqueGlobalStrings, uniqueGlobalStrings.length, (count) => {
-                // Update progress on all file items for this language
-                for (const fileData of this.loadedFiles) {
-                    const item = this.getLanguageItem(language, fileData.name);
-                    this.updateLanguageProgress(item, count, uniqueGlobalStrings.length, 'translating');
-                }
-            });
-
-            for (const fileData of this.loadedFiles) {
-                const translatedJSON = this.replaceStringsInObject(fileData.data, translationMap);
-                const resultKey = `${language}_${fileData.name}`;
-                this.translationResults[resultKey] = translatedJSON;
-
-                const languageItem = this.getLanguageItem(language, fileData.name);
-                this.completeLanguageTranslation(languageItem, language, translatedJSON, fileData.name);
+                this.updateLanguageProgress(item, count, uniqueGlobalStrings.length, 'translating');
             }
         });
 
-        await Promise.all(translationPromises);
+        for (const fileData of this.loadedFiles) {
+            const translatedJSON = this.replaceStringsInObject(fileData.data, translationMap);
+            const resultKey = `${language}_${fileData.name}`;
+            this.translationResults[resultKey] = translatedJSON;
+
+            const languageItem = this.getLanguageItem(language, fileData.name);
+            this.completeLanguageTranslation(languageItem, language, translatedJSON, fileData.name, failedCount, uniqueGlobalStrings.length);
+        }
     }
 
     async translateToLanguage(targetLang, strings, jsonData, fileName = '') {
         const languageItem = this.getLanguageItem(targetLang, fileName);
         this.updateLanguageProgress(languageItem, 0, strings.length, 'started');
 
-        const translationMap = await this.translateStrings(targetLang, strings, strings.length, (count) => {
+        const { translationMap, failedCount } = await this.translateStrings(targetLang, strings, strings.length, (count) => {
             this.updateLanguageProgress(languageItem, count, strings.length, 'translating');
         });
 
@@ -557,11 +569,12 @@ class JSONTranslator {
         const resultKey = fileName ? `${targetLang}_${fileName}` : targetLang;
         this.translationResults[resultKey] = translatedJSON;
 
-        this.completeLanguageTranslation(languageItem, targetLang, translatedJSON, fileName);
+        this.completeLanguageTranslation(languageItem, targetLang, translatedJSON, fileName, failedCount, strings.length);
     }
 
     async translateStrings(targetLang, strings, totalForProgress, onProgress) {
         const translationMap = new Map();
+        let failedCount = 0;
 
         const processed = strings.map(original => {
             const { text, variables } = this.preserveVariables(original);
@@ -607,6 +620,7 @@ class JSONTranslator {
                                 translationMap.set(p.original, restored);
                             } catch (err) {
                                 translationMap.set(p.original, p.original);
+                                failedCount++;
                             }
                             await this.delay(100);
                         }
@@ -616,6 +630,7 @@ class JSONTranslator {
                 console.error(`Error translating chunk for ${targetLang}:`, error);
                 for (const p of chunk) {
                     translationMap.set(p.original, p.original);
+                    failedCount++;
                 }
             }
 
@@ -624,7 +639,7 @@ class JSONTranslator {
             await this.delay(200);
         }
 
-        return translationMap;
+        return { translationMap, failedCount };
     }
 
     packChunks(processed, separator, charLimit) {
@@ -785,57 +800,183 @@ class JSONTranslator {
         }
     }
 
-    completeLanguageTranslation(languageItem, language, translatedJSON, fileName = '') {
+    completeLanguageTranslation(languageItem, language, translatedJSON, fileName = '', failedCount = 0, totalCount = 0) {
         const progressFill = languageItem.querySelector('.progress-fill');
         const progressText = languageItem.querySelector('.progress-text');
         const languageActions = languageItem.querySelector('.language-actions');
         const languageHeader = languageItem.querySelector('.language-header h3');
-        
-        // Update visual state to completed
+
+        const totalFailure = failedCount > 0 && failedCount === totalCount;
+        const partialFailure = failedCount > 0 && !totalFailure;
+
+        // Update visual state to completed (or flag total/partial failure instead of a false "completed")
         languageItem.classList.add('completed');
         progressFill.classList.add('completed');
-        progressText.textContent = 'Translation completed!';
-        
+        progressText.textContent = failedCount > 0
+            ? `${totalCount - failedCount} / ${totalCount} strings translated`
+            : 'Translation completed!';
+
+        if (totalFailure) {
+            languageItem.classList.add('has-errors');
+            progressFill.classList.add('has-errors');
+        } else if (partialFailure) {
+            languageItem.classList.add('has-warnings');
+            progressFill.classList.add('has-warnings');
+        }
+
+        if (totalFailure && !this.blockedWarningShown) {
+            this.blockedWarningShown = true;
+            this.showError('Google Translate is blocking/rate-limiting this network — results are untranslated. Try a VPN or a different network.');
+        }
+
         const langName = GOOGLE_LANGUAGES[language];
         const langLabel = langName ? `${langName} (${language})` : language.toUpperCase();
         const displayName = fileName ? `${langLabel} - ${fileName}` : langLabel;
         languageHeader.textContent = `Translated JSON (${displayName})`;
-        
+
+        // Add (or replace) the admonition explaining any failure, styled like the app's existing error/success banners
+        const existingAdmonition = languageItem.querySelector('.admonition');
+        if (existingAdmonition) existingAdmonition.remove();
+
+        if (failedCount > 0) {
+            const admonition = document.createElement('div');
+            admonition.className = totalFailure ? 'admonition admonition-error' : 'admonition admonition-warning';
+            admonition.innerHTML = `
+                <span class="admonition-icon">${totalFailure ? '✕' : '⚠'}</span>
+                <div class="admonition-body">
+                    <strong>${totalFailure ? 'Translation blocked' : 'Some strings failed'}</strong>
+                    <p>${totalFailure
+                        ? `Google Translate is blocking or rate-limiting this network — all ${totalCount} strings came back unchanged. Try a VPN or a different network, then retry.`
+                        : `${failedCount} of ${totalCount} strings kept the original text after a translation error. Retry if this keeps happening, or try a VPN.`}</p>
+                </div>
+            `;
+            const retryBtn = document.createElement('button');
+            retryBtn.className = 'admonition-retry-btn';
+            retryBtn.textContent = 'Retry';
+            retryBtn.addEventListener('click', () => this.retryLanguageForItem(language, fileName, languageItem));
+            admonition.querySelector('.admonition-body').appendChild(retryBtn);
+            languageItem.appendChild(admonition);
+        }
+
+        this.updateRetryFailedButton();
+
+        // A total failure means the JSON below is just the untouched source — showing it as a
+        // "result" (with copy/download) would be misleading, so skip straight past it.
+        if (totalFailure) {
+            languageActions.style.display = 'none';
+            const existingPreview = languageItem.querySelector('.result-preview');
+            if (existingPreview) existingPreview.remove();
+            return;
+        }
+
         // Show action buttons
         languageActions.style.display = 'flex';
-        
-        // Add result preview
+
+        // Add (or replace, e.g. after a retry) the result preview
         const existingPreview = languageItem.querySelector('.result-preview');
-        if (!existingPreview) {
-            const jsonString = JSON.stringify(translatedJSON, null, 2);
-            const preview = jsonString.length > 500 ? 
-                jsonString.substring(0, 500) + '...\n\n(truncated for preview)' : 
-                jsonString;
-            
-            const previewDiv = document.createElement('div');
-            previewDiv.className = 'result-preview';
-            previewDiv.textContent = preview;
-            
-            languageItem.appendChild(previewDiv);
-        }
-        
-        // Setup action button events
+        if (existingPreview) existingPreview.remove();
+
+        const jsonString = JSON.stringify(translatedJSON, null, 2);
+        const preview = jsonString.length > 500 ?
+            jsonString.substring(0, 500) + '...\n\n(truncated for preview)' :
+            jsonString;
+
+        const previewDiv = document.createElement('div');
+        previewDiv.className = 'result-preview';
+        previewDiv.textContent = preview;
+
+        languageItem.appendChild(previewDiv);
+
+        // Setup action button events (guarded so a retry re-running this method doesn't stack listeners)
         const copyBtn = languageItem.querySelector('.copy-btn');
         const downloadBtn = languageItem.querySelector('.download-btn');
-        
-        copyBtn.addEventListener('click', (e) => {
-            const lang = e.target.dataset.lang;
-            const file = e.target.dataset.file;
-            this.copyJSON(lang, file);
-        });
-        
-        downloadBtn.addEventListener('click', (e) => {
-            const lang = e.target.dataset.lang;
-            const file = e.target.dataset.file;
-            this.downloadJSON(lang, file);
-        });
+
+        if (!copyBtn.dataset.bound) {
+            copyBtn.dataset.bound = 'true';
+            copyBtn.addEventListener('click', (e) => {
+                const lang = e.target.dataset.lang;
+                const file = e.target.dataset.file;
+                this.copyJSON(lang, file);
+            });
+        }
+
+        if (!downloadBtn.dataset.bound) {
+            downloadBtn.dataset.bound = 'true';
+            downloadBtn.addEventListener('click', (e) => {
+                const lang = e.target.dataset.lang;
+                const file = e.target.dataset.file;
+                this.downloadJSON(lang, file);
+            });
+        }
     }
 
+    // Clears a language card back to its pre-completion look before a retry re-runs it.
+    resetLanguageItemUI(languageItem) {
+        languageItem.classList.remove('completed', 'has-errors', 'has-warnings');
+
+        const progressFill = languageItem.querySelector('.progress-fill');
+        progressFill.classList.remove('completed', 'has-errors', 'has-warnings');
+        progressFill.style.width = '0%';
+
+        languageItem.querySelector('.progress-text').textContent = 'Retrying translation...';
+        languageItem.querySelector('.language-actions').style.display = 'none';
+
+        const admonition = languageItem.querySelector('.admonition');
+        if (admonition) admonition.remove();
+
+        const preview = languageItem.querySelector('.result-preview');
+        if (preview) preview.remove();
+    }
+
+    // Re-runs translation for one language card (single-file mode) or for that language across
+    // every loaded file (bulk mode, since they share one translation pass).
+    async retryLanguageForItem(language, fileName, languageItem) {
+        if (!this.lastContext) return;
+
+        if (this.lastContext.type === 'single') {
+            this.resetLanguageItemUI(languageItem);
+            await this.translateToLanguage(language, this.lastContext.strings, this.lastContext.jsonData, fileName);
+        } else if (this.lastContext.type === 'bulk') {
+            for (const fileData of this.loadedFiles) {
+                const item = this.getLanguageItem(language, fileData.name);
+                if (item) this.resetLanguageItemUI(item);
+            }
+            await this.runBulkLanguage(language, this.lastContext.strings);
+        }
+    }
+
+    // Retries every language card currently showing a total or partial failure.
+    async retryAllFailed() {
+        const failedItems = [...document.querySelectorAll('.language-item.has-errors, .language-item.has-warnings')];
+        if (failedItems.length === 0) return;
+
+        const btn = document.getElementById('retry-failed-btn');
+        btn.disabled = true;
+
+        try {
+            const seen = new Set();
+            const retries = [];
+            for (const item of failedItems) {
+                const language = item.dataset.language;
+                const fileName = item.dataset.fileName || '';
+                const key = this.lastContext?.type === 'bulk' ? language : `${language}_${fileName}`;
+                if (seen.has(key)) continue;
+                seen.add(key);
+                retries.push(this.retryLanguageForItem(language, fileName, item));
+            }
+
+            await Promise.all(retries);
+        } finally {
+            btn.disabled = false;
+        }
+    }
+
+    // Shows/hides the top-right "Retry Failed" button based on whether any card has a failure.
+    updateRetryFailedButton() {
+        const btn = document.getElementById('retry-failed-btn');
+        const hasFailures = document.querySelector('.language-item.has-errors, .language-item.has-warnings') !== null;
+        btn.style.display = hasFailures ? 'inline-block' : 'none';
+    }
 
     async copyJSON(language, fileName = '') {
         const resultKey = fileName ? `${language}_${fileName}` : language;
@@ -880,10 +1021,13 @@ class JSONTranslator {
     clearResults() {
         const outputSection = document.getElementById('output-section');
         const container = document.getElementById('results-container');
-        
+
         container.innerHTML = '';
         outputSection.style.display = 'none';
         this.translationResults = {};
+        this.blockedWarningShown = false;
+        this.lastContext = null;
+        document.getElementById('retry-failed-btn').style.display = 'none';
     }
 
     showError(message) {

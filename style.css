@@ -154,6 +154,35 @@ main {
     margin-bottom: 20px;
 }
 
+.section-label--results {
+    justify-content: space-between;
+}
+
+.retry-failed-btn {
+    margin-left: auto;
+    padding: 7px 14px;
+    background: var(--error-subtle);
+    border: 1px solid var(--error-border);
+    border-radius: 6px;
+    color: var(--error);
+    font-family: var(--font-body);
+    font-size: 0.75rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all var(--transition-fast);
+}
+
+.retry-failed-btn:hover {
+    background: var(--error);
+    border-color: var(--error);
+    color: white;
+}
+
+.retry-failed-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
 .label-dot {
     width: 8px;
     height: 8px;
@@ -683,6 +712,11 @@ main {
     display: none;
 }
 
+.language-item.has-errors,
+.language-item.has-warnings {
+    border-color: var(--error-border);
+}
+
 .language-header {
     display: flex;
     justify-content: space-between;
@@ -725,11 +759,77 @@ main {
     background: var(--success);
 }
 
+.progress-fill.has-errors,
+.progress-fill.has-warnings {
+    background: var(--error);
+}
+
 .progress-text {
     font-family: var(--font-mono);
     font-size: 0.7rem;
     color: var(--text-tertiary);
     margin-bottom: 8px;
+}
+
+/* --- Admonitions (translation warnings/errors inline in a result card) --- */
+.admonition {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    padding: 12px 14px;
+    border-radius: var(--radius-sm);
+    margin-bottom: 12px;
+    font-size: 0.8125rem;
+    animation: slideIn 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.admonition-icon {
+    flex-shrink: 0;
+    line-height: 1.4;
+    font-weight: 700;
+}
+
+.admonition-body strong {
+    display: block;
+    margin-bottom: 2px;
+    font-weight: 600;
+}
+
+.admonition-body p {
+    margin: 0;
+    color: var(--text-secondary);
+    line-height: 1.5;
+}
+
+.admonition-error,
+.admonition-warning {
+    background: var(--error-subtle);
+    border: 1px solid var(--error-border);
+    color: var(--error);
+}
+
+.admonition-retry-btn {
+    margin-top: 8px;
+    padding: 5px 12px;
+    background: transparent;
+    border: 1px solid var(--error-border);
+    border-radius: 6px;
+    color: var(--error);
+    font-family: var(--font-body);
+    font-size: 0.75rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all var(--transition-fast);
+}
+
+.admonition-retry-btn:hover {
+    background: var(--error);
+    color: white;
+}
+
+.admonition-retry-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
 }
 
 /* --- Action Buttons --- */
