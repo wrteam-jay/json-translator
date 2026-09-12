@@ -43,14 +43,14 @@
                             <span class="label-dot"></span>
                             <h2>JSON Input</h2>
                         </div>
-                        <div class="input-tabs">
-                            <button class="tab-btn active" data-tab="upload">
+                        <div class="input-tabs" role="tablist" aria-label="JSON input method">
+                            <button class="tab-btn active" data-tab="upload" role="tab" aria-selected="true" aria-controls="upload-tab" id="upload-tab-btn">
                                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
                                     <path d="M14 10v3a1 1 0 01-1 1H3a1 1 0 01-1-1v-3M11 5L8 2 5 5M8 2v9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
                                 </svg>
                                 Upload Files
                             </button>
-                            <button class="tab-btn" data-tab="paste">
+                            <button class="tab-btn" data-tab="paste" role="tab" aria-selected="false" aria-controls="paste-tab" id="paste-tab-btn">
                                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
                                     <rect x="4" y="2" width="8" height="3" rx="1" stroke="currentColor" stroke-width="1.2"/>
                                     <rect x="2" y="4" width="12" height="10" rx="2" stroke="currentColor" stroke-width="1.2"/>
@@ -61,9 +61,9 @@
                             </button>
                         </div>
 
-                        <div class="tab-content active" id="upload-tab">
-                            <div class="file-drop-zone" id="file-drop-zone">
-                                <input type="file" id="json-file" accept=".json" multiple />
+                        <div class="tab-content active" id="upload-tab" role="tabpanel" aria-labelledby="upload-tab-btn">
+                            <div class="file-drop-zone" id="file-drop-zone" role="button" tabindex="0" aria-label="Choose JSON files to upload">
+                                <input type="file" id="json-file" class="sr-only-input" accept=".json" multiple tabindex="-1" />
                                 <div class="drop-zone-content">
                                     <div class="drop-icon">
                                         <svg width="40" height="40" viewBox="0 0 40 40" fill="none">
@@ -78,7 +78,7 @@
                             <div class="files-info" id="files-info"></div>
                         </div>
 
-                        <div class="tab-content" id="paste-tab">
+                        <div class="tab-content" id="paste-tab" role="tabpanel" aria-labelledby="paste-tab-btn">
                             <textarea id="json-text" placeholder='{ "greeting": "Hello, world" }' spellcheck="false"></textarea>
                         </div>
                     </div>
@@ -90,8 +90,8 @@
                                 <h2>Target Languages</h2>
                             </div>
                             <div class="languages-input-wrap">
-                                <input type="text" id="languages" placeholder="es, fr, de, ja, ko or spanish, french..." autocomplete="off" />
-                                <div class="languages-suggestions" id="languages-suggestions" hidden></div>
+                                <input type="text" id="languages" placeholder="es, fr, de, ja, ko or spanish, french..." autocomplete="off" role="combobox" aria-expanded="false" aria-controls="languages-suggestions" aria-autocomplete="list" />
+                                <div class="languages-suggestions" id="languages-suggestions" role="listbox" hidden></div>
                             </div>
                             <small>Language codes or names, comma separated</small>
                             <div class="languages-preview" id="languages-preview"></div>

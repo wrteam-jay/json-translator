@@ -6,6 +6,7 @@ class JSONTranslator {
         this.loadedFiles = [];
         this.blockedWarningShown = false;
         this.lastContext = null;
+        this.activeSuggestionIndex = -1;
         this.variablePlaceholders = [
             /\{\{[^}]+\}\}/g,  // {{variable}}
             /\{[^}]+\}/g,     // {variable}
@@ -42,7 +43,18 @@ class JSONTranslator {
 
     setupDragAndDrop() {
         const dropZone = document.getElementById('file-drop-zone');
-        
+        const fileInput = document.getElementById('json-file');
+
+        // The real file input is visually hidden (see .sr-only-input) so the zone itself
+        // is the click/keyboard target — forward activation to it.
+        dropZone.addEventListener('click', () => fileInput.click());
+        dropZone.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                fileInput.click();
+            }
+        });
+
         ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
             dropZone.addEventListener(eventName, this.preventDefaults, false);
         });
@@ -84,13 +96,17 @@ class JSONTranslator {
         tabBtns.forEach(btn => {
             btn.addEventListener('click', () => {
                 const tabName = btn.dataset.tab;
-                
-                tabBtns.forEach(b => b.classList.remove('active'));
+
+                tabBtns.forEach(b => {
+                    b.classList.remove('active');
+                    b.setAttribute('aria-selected', 'false');
+                });
                 tabContents.forEach(c => c.classList.remove('active'));
-                
+
                 btn.classList.add('active');
+                btn.setAttribute('aria-selected', 'true');
                 document.getElementById(`${tabName}-tab`).classList.add('active');
-                
+
                 this.validateInput();
             });
         });
@@ -311,10 +327,12 @@ class JSONTranslator {
             return;
         }
 
-        dropdown.innerHTML = matches.map(m =>
-            `<div class="lang-suggestion" data-code="${m.code}">${m.name} <code>${m.code}</code></div>`
+        this.activeSuggestionIndex = -1;
+        dropdown.innerHTML = matches.map((m, i) =>
+            `<div class="lang-suggestion" id="lang-sugg-${i}" role="option" data-code="${m.code}">${m.name} <code>${m.code}</code></div>`
         ).join('');
         dropdown.hidden = false;
+        document.getElementById('languages').setAttribute('aria-expanded', 'true');
 
         dropdown.querySelectorAll('.lang-suggestion').forEach(el => {
             el.addEventListener('mousedown', (evt) => {
@@ -330,6 +348,26 @@ class JSONTranslator {
             dropdown.hidden = true;
             dropdown.innerHTML = '';
         }
+        this.activeSuggestionIndex = -1;
+        const input = document.getElementById('languages');
+        input.removeAttribute('aria-activedescendant');
+        input.setAttribute('aria-expanded', 'false');
+    }
+
+    // Moves the keyboard-highlighted suggestion by `delta` (wraps around) and reflects it via
+    // a highlight class + aria-activedescendant, since Enter/Tab previously only ever picked #1.
+    moveSuggestionHighlight(delta) {
+        const dropdown = document.getElementById('languages-suggestions');
+        const items = [...dropdown.querySelectorAll('.lang-suggestion')];
+        if (items.length === 0) return;
+
+        items.forEach(el => el.classList.remove('active'));
+        this.activeSuggestionIndex = (this.activeSuggestionIndex + delta + items.length) % items.length;
+
+        const active = items[this.activeSuggestionIndex];
+        active.classList.add('active');
+        active.scrollIntoView({ block: 'nearest' });
+        document.getElementById('languages').setAttribute('aria-activedescendant', active.id);
     }
 
     selectSuggestion(code) {
@@ -352,11 +390,24 @@ class JSONTranslator {
             return;
         }
 
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            this.moveSuggestionHighlight(1);
+            return;
+        }
+
+        if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            this.moveSuggestionHighlight(-1);
+            return;
+        }
+
         if (e.key === 'Enter' || e.key === 'Tab') {
-            const first = dropdown.querySelector('.lang-suggestion');
-            if (first) {
+            const highlighted = dropdown.querySelector('.lang-suggestion.active');
+            const target = highlighted || dropdown.querySelector('.lang-suggestion');
+            if (target) {
                 e.preventDefault();
-                this.selectSuggestion(first.dataset.code);
+                this.selectSuggestion(target.dataset.code);
             }
         }
     }
@@ -766,8 +817,20 @@ class JSONTranslator {
             <div class="language-header">
                 <h3>Translating to ${displayName}</h3>
                 <div class="language-actions" style="display: none;">
-                    <button class="copy-btn" data-lang="${language}" data-file="${fileName}">Copy JSON</button>
-                    <button class="download-btn" data-lang="${language}" data-file="${fileName}">Download JSON</button>
+                    <button class="copy-btn" data-lang="${language}" data-file="${fileName}">
+                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                            <rect x="5" y="5" width="9" height="9" rx="1.5" stroke="currentColor" stroke-width="1.3"/>
+                            <path d="M11 5V3.5A1.5 1.5 0 009.5 2h-6A1.5 1.5 0 002 3.5v6A1.5 1.5 0 003.5 11H5" stroke="currentColor" stroke-width="1.3"/>
+                        </svg>
+                        Copy JSON
+                    </button>
+                    <button class="download-btn" data-lang="${language}" data-file="${fileName}">
+                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                            <path d="M8 2v8M8 10L5 7M8 10l3-3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+                            <path d="M3 12v1.5A1.5 1.5 0 004.5 15h7a1.5 1.5 0 001.5-1.5V12" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+                        </svg>
+                        Download JSON
+                    </button>
                 </div>
             </div>
             <div class="progress-bar">
@@ -894,8 +957,8 @@ class JSONTranslator {
         if (!copyBtn.dataset.bound) {
             copyBtn.dataset.bound = 'true';
             copyBtn.addEventListener('click', (e) => {
-                const lang = e.target.dataset.lang;
-                const file = e.target.dataset.file;
+                const lang = e.currentTarget.dataset.lang;
+                const file = e.currentTarget.dataset.file;
                 this.copyJSON(lang, file);
             });
         }
@@ -903,8 +966,8 @@ class JSONTranslator {
         if (!downloadBtn.dataset.bound) {
             downloadBtn.dataset.bound = 'true';
             downloadBtn.addEventListener('click', (e) => {
-                const lang = e.target.dataset.lang;
-                const file = e.target.dataset.file;
+                const lang = e.currentTarget.dataset.lang;
+                const file = e.currentTarget.dataset.file;
                 this.downloadJSON(lang, file);
             });
         }
@@ -1039,11 +1102,9 @@ class JSONTranslator {
     }
 
     showMessage(message, type) {
-        const existingMessage = document.querySelector('.error, .success');
-        if (existingMessage) {
-            existingMessage.remove();
-        }
-        
+        // Toasts stack (rather than the newest replacing whatever's showing) so concurrent
+        // events — e.g. several languages finishing translation near-simultaneously — don't
+        // silently clobber each other's confirmation.
         const messageDiv = document.createElement('div');
         messageDiv.className = type;
         messageDiv.textContent = message;
